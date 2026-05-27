@@ -14,6 +14,7 @@ const AIRCRAFT_REFRESH_MS = 600000;
 const TRAJECTORY_MINUTES = 0.75;
 const MAX_TRAJECTORY_NM = 3;
 const EDGE_PADDING = 42;
+const RADAR_DRAW_SCALE = 1;
 const CANVAS_FONT = "Inter, SF Pro Display, SF Pro Text, Segoe UI, Roboto, Helvetica, Arial, sans-serif";
 const RADAR_MINT = "#ffffffff";
 const RADAR_MINT_SOFT = "rgba(255, 255, 255, 1)";
@@ -26,7 +27,7 @@ let planes = [];
 let radarRangeNm = 50;
 let radarWidth = 1600;
 let radarHeight = 900;
-let radarScale = 1;
+let radarScale = RADAR_DRAW_SCALE;
 let controlsHideTimer = null;
 
 function resizeRadar() {
@@ -39,7 +40,7 @@ function resizeRadar() {
 
   radarWidth = nextWidth;
   radarHeight = nextHeight;
-  radarScale = Math.min(Math.max(Math.min(radarWidth, radarHeight) / 900, 1), 1.5);
+  radarScale = RADAR_DRAW_SCALE;
 
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
     canvas.width = pixelWidth;
@@ -104,10 +105,8 @@ function drawRadar() {
   const cx = w / 2;
   const cy = h / 2;
   const padding = EDGE_PADDING * radarScale;
-  const rangeW = Math.max(1, w - padding * 2);
-  const rangeH = Math.max(1, h - padding * 2);
-  const halfRangeW = rangeW / 2;
-  const halfRangeH = rangeH / 2;
+  const rangeSize = Math.max(1, Math.min(w, h) - padding * 2);
+  const halfRange = rangeSize / 2;
 
   ctx.clearRect(0, 0, w, h);
 
@@ -115,8 +114,8 @@ function drawRadar() {
     drawAirportOverlay(ctx, {
       width: w,
       height: h,
-      rangeW,
-      rangeH,
+      rangeW: rangeSize,
+      rangeH: rangeSize,
       scale: radarScale,
       rangeNm: radarRangeNm
     });
@@ -132,8 +131,8 @@ function drawRadar() {
     .map((plane) => {
       const bearingRad = plane.bearing_deg * Math.PI / 180;
       const scaledDistance = Math.min(plane.distance_nm / radarRangeNm, 1);
-      const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRangeW;
-      const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRangeH;
+      const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRange;
+      const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRange;
 
       return {
         plane,
@@ -165,8 +164,8 @@ function drawRadar() {
         MAX_TRAJECTORY_NM
       );
       const projectedScale = projectedDistanceNm / radarRangeNm;
-      const rawProjectedX = x + Math.sin(trackRad) * projectedScale * halfRangeW;
-      const rawProjectedY = y - Math.cos(trackRad) * projectedScale * halfRangeH;
+      const rawProjectedX = x + Math.sin(trackRad) * projectedScale * halfRange;
+      const rawProjectedY = y - Math.cos(trackRad) * projectedScale * halfRange;
       const projectedX = Math.min(Math.max(rawProjectedX, padding), w - padding);
       const projectedY = Math.min(Math.max(rawProjectedY, padding), h - padding);
 
