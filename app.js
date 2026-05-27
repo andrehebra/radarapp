@@ -6,7 +6,7 @@ const dataStatus = document.getElementById("data-status");
 const lastUpdated = document.getElementById("last-updated");
 const fullscreenLocalTime = document.getElementById("fullscreen-local-time");
 const fullscreenUtcTime = document.getElementById("fullscreen-utc-time");
-const rangeLabel = document.getElementById("range-label");
+const uiToggle = document.getElementById("ui-toggle");
 const fullscreenToggle = document.getElementById("fullscreen-toggle");
 const targets = document.getElementById("targets");
 
@@ -15,12 +15,19 @@ const TRAJECTORY_MINUTES = 0.75;
 const MAX_TRAJECTORY_NM = 3;
 const EDGE_PADDING = 42;
 const CANVAS_FONT = "Inter, SF Pro Display, SF Pro Text, Segoe UI, Roboto, Helvetica, Arial, sans-serif";
+const RADAR_MINT = "#ffffffff";
+const RADAR_MINT_SOFT = "rgba(255, 255, 255, 1)";
+const RADAR_MINT_DIM = "rgba(255, 255, 255, 1)";
+const AIRCRAFT_CYAN = "#43c3ff";
+const AIRCRAFT_CYAN_DIM = "rgba(67, 195, 255, 0.46)";
+const AIRCRAFT_LABEL_BLUE = "rgba(67, 195, 255, 0.92)";
 
 let planes = [];
 let radarRangeNm = 50;
 let radarWidth = 1600;
 let radarHeight = 900;
 let radarScale = 1;
+let controlsHideTimer = null;
 
 function resizeRadar() {
   const rect = canvas.getBoundingClientRect();
@@ -68,6 +75,17 @@ function updateFullscreenButton() {
   fullscreenToggle.textContent = document.fullscreenElement ? "EXIT" : "FULL";
 }
 
+function showFullscreenControls() {
+  document.body.classList.add("controls-visible");
+  window.clearTimeout(controlsHideTimer);
+
+  if (document.fullscreenElement) {
+    controlsHideTimer = window.setTimeout(() => {
+      document.body.classList.remove("controls-visible");
+    }, 2800);
+  }
+}
+
 async function toggleFullscreen() {
   try {
     if (document.fullscreenElement) {
@@ -104,28 +122,38 @@ function drawRadar() {
     });
   }
 
-  ctx.fillStyle = "#9cffb3";
+  ctx.fillStyle = RADAR_MINT;
   ctx.beginPath();
   ctx.arc(cx, cy, 5 * radarScale, 0, Math.PI * 2);
   ctx.fill();
 
-  const visiblePlanes = planes.filter((plane) => plane.distance_nm <= radarRangeNm);
+  const visiblePlanes = planes
+    .filter((plane) => plane.distance_nm <= radarRangeNm)
+    .map((plane) => {
+      const bearingRad = plane.bearing_deg * Math.PI / 180;
+      const scaledDistance = Math.min(plane.distance_nm / radarRangeNm, 1);
+      const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRangeW;
+      const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRangeH;
 
-  visiblePlanes.forEach((plane) => {
+      return {
+        plane,
+        x: Math.min(Math.max(rawX, padding), w - padding),
+        y: Math.min(Math.max(rawY, padding), h - padding)
+      };
+    })
+    .sort((a, b) => a.plane.distance_nm - b.plane.distance_nm);
+
+  const labelSlots = [];
+
+  visiblePlanes.forEach(({ plane, x, y }) => {
     const bearingRad = plane.bearing_deg * Math.PI / 180;
-    const scaledDistance = Math.min(plane.distance_nm / radarRangeNm, 1);
 
-    const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRangeW;
-    const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRangeH;
-    const x = Math.min(Math.max(rawX, padding), w - padding);
-    const y = Math.min(Math.max(rawY, padding), h - padding);
+    ctx.fillStyle = AIRCRAFT_CYAN;
+    ctx.shadowColor = AIRCRAFT_CYAN;
+    ctx.shadowBlur = 4 * radarScale;
 
-    ctx.fillStyle = "#9cffb3";
-    ctx.shadowColor = "#9cffb3";
-    ctx.shadowBlur = 12 * radarScale;
-
-    ctx.strokeStyle = "#9cffb3";
-    ctx.lineWidth = 1 * radarScale;
+    ctx.strokeStyle = AIRCRAFT_CYAN;
+    ctx.lineWidth = 0.9 * radarScale;
     ctx.strokeRect(x - 3 * radarScale, y - 3 * radarScale, 6 * radarScale, 6 * radarScale);
 
     ctx.shadowBlur = 0;
@@ -142,7 +170,7 @@ function drawRadar() {
       const projectedX = Math.min(Math.max(rawProjectedX, padding), w - padding);
       const projectedY = Math.min(Math.max(rawProjectedY, padding), h - padding);
 
-      ctx.strokeStyle = "rgba(156, 255, 179, 0.45)";
+      ctx.strokeStyle = AIRCRAFT_CYAN_DIM;
       ctx.lineWidth = 1 * radarScale;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -156,21 +184,63 @@ function drawRadar() {
     const speed = plane.groundspeed_kt
       ? `${plane.groundspeed_kt}KT`
       : "---KT";
+    const callsign = plane.callsign || plane.icao24;
+    const crowdCount = visiblePlanes.filter((target) => {
+      const dx = target.x - x;
+      const dy = target.y - y;
 
-    ctx.fillStyle = "rgba(156, 255, 179, 0.9)";
+      return Math.sqrt(dx * dx + dy * dy) < 54 * radarScale;
+    }).length;
+    const showSecondary = radarRangeNm <= 25 && crowdCount <= 2;
+    const labelX = x + 9 * radarScale;
+    const labelY = y - 12 * radarScale;
+    const labelWidth = Math.max(callsign.length * 7.2, showSecondary ? 78 : 0) * radarScale;
+    const labelHeight = (showSecondary ? 26 : 14) * radarScale;
+    const labelBox = {
+      x: labelX,
+      y: labelY - 12 * radarScale,
+      w: labelWidth,
+      h: labelHeight
+    };
+    const labelOverlaps = labelSlots.some((slot) => (
+      labelBox.x < slot.x + slot.w &&
+      labelBox.x + labelBox.w > slot.x &&
+      labelBox.y < slot.y + slot.h &&
+      labelBox.y + labelBox.h > slot.y
+    ));
+
+    if (labelOverlaps && radarRangeNm > 10) {
+      return;
+    }
+
+    labelSlots.push(labelBox);
+
+    ctx.fillStyle = AIRCRAFT_LABEL_BLUE;
     ctx.font = `500 ${13 * radarScale}px ${CANVAS_FONT}`;
-    ctx.fillText(plane.callsign || plane.icao24, x + 9 * radarScale, y - 12 * radarScale);
-    ctx.font = `500 ${10 * radarScale}px ${CANVAS_FONT}`;
-    ctx.fillText(`${altitude} ${speed}`, x + 9 * radarScale, y + 4 * radarScale);
+    ctx.fillText(callsign, labelX, y - 12 * radarScale);
+
+    if (showSecondary) {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.62)";
+      ctx.font = `500 ${9 * radarScale}px ${CANVAS_FONT}`;
+      ctx.fillText(`${altitude} ${speed}`, labelX, y + 4 * radarScale);
+    }
   });
 }
 
 function updateRangeControls() {
-  rangeLabel.textContent = `RANGE: ${radarRangeNm} NM`;
-
   document.querySelectorAll("[data-range]").forEach((button) => {
     button.classList.toggle("active", Number(button.dataset.range) === radarRangeNm);
   });
+}
+
+function toggleUi() {
+  document.body.classList.toggle("ui-hidden");
+}
+
+function revealUi() {
+  if (document.body.classList.contains("ui-hidden")) {
+    document.body.classList.remove("ui-hidden");
+  }
 }
 
 function setRadarRange(rangeNm) {
@@ -235,11 +305,25 @@ document.querySelectorAll("[data-range]").forEach((button) => {
   button.addEventListener("click", () => setRadarRange(Number(button.dataset.range)));
 });
 fullscreenToggle.addEventListener("click", toggleFullscreen);
+uiToggle.addEventListener("click", toggleUi);
+document.addEventListener("click", (event) => {
+  if (event.target === uiToggle) return;
+  revealUi();
+});
+document.addEventListener("touchstart", (event) => {
+  if (event.target === uiToggle) return;
+  revealUi();
+}, { passive: true });
 document.addEventListener("fullscreenchange", () => {
   updateFullscreenButton();
+  showFullscreenControls();
   resizeRadar();
 });
+["mousemove", "mousedown", "keydown", "touchstart"].forEach((eventName) => {
+  document.addEventListener(eventName, showFullscreenControls, { passive: true });
+});
 updateFullscreenButton();
+showFullscreenControls();
 fetchAircraft();
 updateClock();
 setInterval(fetchAircraft, AIRCRAFT_REFRESH_MS);

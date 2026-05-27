@@ -18,8 +18,6 @@
         </div>
 
         <div class="status">
-          <span id="aircraft-count">0</span> TARGETS
-          <span id="data-status">CONNECTING</span>
         </div>
       </div>
 
@@ -35,10 +33,10 @@
 
       <div class="footer">
         <div class="range-controls" aria-label="Radar range">
-          <span id="range-label">RANGE: 50 NM</span>
           <button type="button" data-range="10">10</button>
           <button type="button" data-range="25">25</button>
           <button type="button" data-range="50" class="active">50</button>
+          <button type="button" id="ui-toggle" aria-label="Toggle UI">UI</button>
           <button type="button" id="fullscreen-toggle" aria-label="Toggle fullscreen">FULL</button>
         </div>
         <span id="last-updated">UTC --:--:-- / LOCAL --:--:--</span>

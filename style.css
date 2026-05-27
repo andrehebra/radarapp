@@ -5,7 +5,7 @@
 body {
   margin: 0;
   background: #000;
-  color: #9cffb3;
+  color: #ffffff;
   font-family: Inter, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
@@ -38,6 +38,7 @@ body {
   align-items: center;
   letter-spacing: 0.08em;
   position: relative;
+  transition: opacity 280ms ease;
   z-index: 1;
 }
 
@@ -48,14 +49,28 @@ body {
   left: 22px;
 }
 
+:fullscreen .header,
+:fullscreen .footer {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.controls-visible:fullscreen .header,
+body.controls-visible:fullscreen .footer,
+body.controls-visible :fullscreen .header,
+body.controls-visible :fullscreen .footer {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .fullscreen-clock {
-  color: rgba(156, 255, 179, 0.92);
+  color: rgba(255, 255, 255, 0.94);
   display: none;
   left: 50%;
   letter-spacing: 0.02em;
   position: absolute;
   text-align: center;
-  top: 58px;
+  top: 64px;
   transform: translateX(-50%);
   z-index: 3;
 }
@@ -63,19 +78,19 @@ body {
 .fullscreen-clock-fade {
   background: radial-gradient(
     ellipse at center,
-    #000 0%,
-    rgba(0, 0, 0, 0.98) 38%,
-    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.96) 0%,
+    rgba(0, 0, 0, 0.84) 34%,
+    rgba(0, 0, 0, 0.48) 62%,
     rgba(0, 0, 0, 0) 100%
   );
   display: none;
-  height: clamp(210px, 28vh, 340px);
+  height: clamp(230px, 30vh, 360px);
   left: 50%;
   pointer-events: none;
   position: absolute;
-  top: 14px;
+  top: 26px;
   transform: translateX(-50%);
-  width: clamp(360px, 42vw, 720px);
+  width: clamp(430px, 48vw, 800px);
   z-index: 2;
 }
 
@@ -87,17 +102,31 @@ body {
   display: block;
 }
 
+:fullscreen #fullscreen-toggle,
+:fullscreen #last-updated {
+  display: none;
+}
+
+body.ui-hidden .header,
+body.ui-hidden .footer,
+body.ui-hidden .fullscreen-clock,
+body.ui-hidden .fullscreen-clock-fade {
+  display: none;
+}
+
 #fullscreen-local-time {
-  font-weight: 500;
-  font-size: clamp(42px, 6vw, 92px);
-  line-height: 0.95;
+  font-weight: 450;
+  font-size: clamp(60px, 7.8vw, 128px);
+  letter-spacing: -0.01em;
+  line-height: 0.94;
 }
 
 #fullscreen-utc-time {
-  color: rgba(156, 255, 179, 0.62);
-  font-size: clamp(14px, 1.5vw, 24px);
-  font-weight: 500;
-  margin-top: 10px;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: clamp(16px, 1.7vw, 28px);
+  font-weight: 450;
+  letter-spacing: 0.04em;
+  margin-top: 12px;
 }
 
 .range-controls {
@@ -108,9 +137,9 @@ body {
 
 .range-controls button {
   appearance: none;
-  border: 1px solid rgba(156, 255, 179, 0.35);
+  border: 1px solid rgba(123, 255, 255, 0.28);
   background: transparent;
-  color: rgba(156, 255, 179, 0.72);
+  color: rgba(96, 218, 255, 0.68);
   cursor: pointer;
   font: inherit;
   letter-spacing: 0.06em;
@@ -119,8 +148,8 @@ body {
 }
 
 .range-controls button.active {
-  border-color: rgba(156, 255, 179, 0.9);
-  color: #9cffb3;
+  border-color: rgba(21, 255, 247, 0.893);
+  color: rgba(21, 255, 247, 0.893);
 }
 
 h1 {
@@ -141,7 +170,7 @@ p {
 }
 
 #data-status {
-  color: rgba(156, 255, 179, 0.68);
+  color: rgba(168, 240, 207, 0.62);
   font-size: 13px;
   letter-spacing: 0.06em;
 }
@@ -176,7 +205,7 @@ canvas {
 }
 
 .target {
-  border-bottom: 1px solid rgba(156, 255, 179, 0.18);
+  border-bottom: 1px solid rgba(168, 240, 207, 0.16);
   padding: 12px 0;
 }
 

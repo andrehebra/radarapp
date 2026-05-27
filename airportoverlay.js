@@ -96,6 +96,8 @@ const RUNWAYS_BY_AIRPORT = {
 };
 
 const OVERLAY_FONT = "Inter, SF Pro Display, SF Pro Text, Segoe UI, Roboto, Helvetica, Arial, sans-serif";
+const AIRPORT_LABEL_PURPLE = "rgba(198, 150, 255, 0.78)";
+const AIRPORT_LABEL_PURPLE_DIM = "rgba(198, 150, 255, 0.52)";
 
 function latLonToXY(lat, lon, viewport) {
   const centerLat = SCOPE_CENTER.lat;
@@ -212,21 +214,24 @@ function drawAirportPoints(ctx, viewport) {
       ? `600 ${13 * scale}px ${OVERLAY_FONT}`
       : `500 ${11 * scale}px ${OVERLAY_FONT}`;
     ctx.fillStyle = isCenter
-      ? "rgba(255, 220, 150, 0.95)"
+      ? "rgba(220, 176, 255, 0.92)"
       : isPrimary
-        ? "rgba(205, 225, 235, 0.82)"
-        : "rgba(145, 165, 175, 0.55)";
+        ? AIRPORT_LABEL_PURPLE
+        : AIRPORT_LABEL_PURPLE_DIM;
 
-    ctx.fillText(airport.id, x + 8 * scale, y - 7 * scale);
+    ctx.textAlign = "center";
+    const labelYOffset = isPrimary ? 28 * scale : 16 * scale;
+    ctx.fillText(airport.id, x, y + labelYOffset);
 
     // Small airport name only for primary airports
     if (isPrimary) {
       ctx.font = `500 ${10 * scale}px ${OVERLAY_FONT}`;
       ctx.fillStyle = "rgba(150, 170, 180, 0.45)";
-      ctx.fillText(airport.name.toUpperCase(), x + 8 * scale, y + 7 * scale);
+      ctx.fillText(airport.name.toUpperCase(), x, y + labelYOffset + 13 * scale);
     }
   });
 
+  ctx.textAlign = "start";
   ctx.restore();
 }
 
