@@ -2,7 +2,7 @@ const HOME_LAT = 28.5455;
 const HOME_LON = -81.3329;
 const RANGE_NM = 100;
 
-const AIRCRAFT_CACHE_MS = 300000;
+const AIRCRAFT_CACHE_MS = 25000;
 
 let aircraftCache = null;
 let aircraftCacheTime = 0;
@@ -27,7 +27,9 @@ async function fetchAircraftFromAirplanesLive() {
 
       const onGround = aircraftState.alt_baro === "ground";
       const altitude =
-        typeof aircraftState.alt_baro === "number" ? aircraftState.alt_baro : null;
+        typeof aircraftState.alt_baro === "number"
+          ? aircraftState.alt_baro
+          : typeof aircraftState.alt_geom === "number" ? aircraftState.alt_geom : null;
 
       return {
         icao24: aircraftState.hex,
@@ -71,6 +73,10 @@ async function fetchAircraftFromAirplanesLive() {
 module.exports = async function handler(req, res) {
   try {
     const now = Date.now();
+
+    if (typeof res.setHeader === "function") {
+      res.setHeader("Cache-Control", "no-store");
+    }
 
     if (aircraftCache && now - aircraftCacheTime < AIRCRAFT_CACHE_MS) {
       return res.status(200).json({

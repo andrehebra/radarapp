@@ -8,10 +8,14 @@ const fullscreenLocalTime = document.getElementById("fullscreen-local-time");
 const fullscreenUtcTime = document.getElementById("fullscreen-utc-time");
 const uiToggle = document.getElementById("ui-toggle");
 const fullscreenToggle = document.getElementById("fullscreen-toggle");
+const aoaToggle = document.getElementById("aoa-toggle");
+const ops121Toggle = document.getElementById("ops121-toggle");
 const targets = document.getElementById("targets");
 
-const AIRCRAFT_REFRESH_MS = 300000;
+const AIRCRAFT_REFRESH_MS = 30000;
 const AIRCRAFT_DATA_RANGE_NM = 100;
+const AIRCRAFT_SMOOTH_MS = 8000;
+const MAX_EXTRAPOLATION_SECONDS = 18;
 const TRAJECTORY_MINUTES = 0.75;
 const MAX_TRAJECTORY_NM = 3;
 const OUTER_TRAFFIC_MAX = 48;
@@ -25,13 +29,31 @@ const RADAR_MINT_DIM = "rgba(255, 255, 255, 1)";
 const AIRCRAFT_CYAN = "#43c3ff";
 const AIRCRAFT_CYAN_DIM = "rgba(67, 195, 255, 0.46)";
 const AIRCRAFT_LABEL_BLUE = "rgba(67, 195, 255, 0.92)";
+const AOA_TAIL_NUMBERS = new Set([
+  "N174TH",
+  "N52522",
+  "N24108",
+  "N6064R",
+  "N464ER",
+  "N55297"
+]);
+const OPS_121_CALLSIGN_PREFIXES = [
+  "JBU",
+  "DAL",
+  "AAL",
+  "UPS",
+  "SWA"
+];
 
 let planes = [];
 let radarRangeNm = 50;
+let aoaFilterEnabled = false;
+let ops121Hidden = false;
 let radarWidth = 1600;
 let radarHeight = 900;
 let radarScale = RADAR_DRAW_SCALE;
 let controlsHideTimer = null;
+let aircraftRefreshTimer = null;
 
 function resizeRadar() {
   const rect = canvas.getBoundingClientRect();
@@ -112,8 +134,11 @@ function drawRadar() {
   const padding = EDGE_PADDING * radarScale;
   const rangeW = Math.max(1, w - padding * 2);
   const rangeH = Math.max(1, h - padding * 2);
-  const halfRangeW = rangeW / 2;
-  const halfRangeH = rangeH / 2;
+  const rangeSize = Math.min(rangeW, rangeH);
+  const halfRange = rangeSize / 2;
+  const halfViewportW = rangeW / 2;
+  const halfViewportH = rangeH / 2;
+  const pixelsPerNm = halfRange / radarRangeNm;
 
   ctx.clearRect(0, 0, w, h);
 
@@ -121,8 +146,9 @@ function drawRadar() {
     drawAirportOverlay(ctx, {
       width: w,
       height: h,
-      rangeW,
-      rangeH,
+      rangeW: rangeSize,
+      rangeH: rangeSize,
+      rangeSize,
       scale: radarScale,
       rangeNm: radarRangeNm
     });
@@ -133,24 +159,25 @@ function drawRadar() {
   ctx.arc(cx, cy, 5 * radarScale, 0, Math.PI * 2);
   ctx.fill();
 
-  const visiblePlanes = planes
-    .filter((plane) => plane.distance_nm <= radarRangeNm)
+  const displayPlanes = getDisplayPlanes();
+  const visiblePlanes = displayPlanes
     .map((plane) => {
       const bearingRad = plane.bearing_deg * Math.PI / 180;
-      const scaledDistance = Math.min(plane.distance_nm / radarRangeNm, 1);
-      const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRangeW;
-      const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRangeH;
+      const rawX = cx + Math.sin(bearingRad) * plane.distance_nm * pixelsPerNm;
+      const rawY = cy - Math.cos(bearingRad) * plane.distance_nm * pixelsPerNm;
 
       return {
         plane,
-        x: Math.min(Math.max(rawX, padding), w - padding),
-        y: Math.min(Math.max(rawY, padding), h - padding)
+        x: rawX,
+        y: rawY
       };
     })
+    .filter(({ x, y }) => x >= padding && x <= w - padding && y >= padding && y <= h - padding)
     .sort((a, b) => a.plane.distance_nm - b.plane.distance_nm);
+  const visiblePlaneIds = new Set(visiblePlanes.map(({ plane }) => getPlaneId(plane)));
 
-  const outerPlanes = planes
-    .filter((plane) => plane.distance_nm > radarRangeNm)
+  const outerPlanes = displayPlanes
+    .filter((plane) => !visiblePlaneIds.has(getPlaneId(plane)))
     .sort((a, b) => a.distance_nm - b.distance_nm)
     .slice(0, OUTER_TRAFFIC_MAX);
 
@@ -158,8 +185,8 @@ function drawRadar() {
     const bearingRad = plane.bearing_deg * Math.PI / 180;
     const sinBearing = Math.sin(bearingRad);
     const cosBearing = Math.cos(bearingRad);
-    const xEdgeScale = sinBearing === 0 ? Infinity : halfRangeW / Math.abs(sinBearing);
-    const yEdgeScale = cosBearing === 0 ? Infinity : halfRangeH / Math.abs(cosBearing);
+    const xEdgeScale = sinBearing === 0 ? Infinity : halfViewportW / Math.abs(sinBearing);
+    const yEdgeScale = cosBearing === 0 ? Infinity : halfViewportH / Math.abs(cosBearing);
     const edgeDistance = Math.max(1, Math.min(xEdgeScale, yEdgeScale) - OUTER_TRAFFIC_INSET * radarScale);
     const tickLength = 8 * radarScale;
     const innerDistance = edgeDistance - tickLength;
@@ -194,15 +221,14 @@ function drawRadar() {
 
     ctx.shadowBlur = 0;
 
-    if (plane.track_deg !== null && plane.track_deg !== undefined && plane.groundspeed_kt) {
+    if (hasNumber(plane.track_deg) && hasNumber(plane.groundspeed_kt)) {
       const trackRad = plane.track_deg * Math.PI / 180;
       const projectedDistanceNm = Math.min(
         plane.groundspeed_kt * (TRAJECTORY_MINUTES / 60),
         MAX_TRAJECTORY_NM
       );
-      const projectedScale = projectedDistanceNm / radarRangeNm;
-      const rawProjectedX = x + Math.sin(trackRad) * projectedScale * halfRangeW;
-      const rawProjectedY = y - Math.cos(trackRad) * projectedScale * halfRangeH;
+      const rawProjectedX = x + Math.sin(trackRad) * projectedDistanceNm * pixelsPerNm;
+      const rawProjectedY = y - Math.cos(trackRad) * projectedDistanceNm * pixelsPerNm;
       const projectedX = Math.min(Math.max(rawProjectedX, padding), w - padding);
       const projectedY = Math.min(Math.max(rawProjectedY, padding), h - padding);
 
@@ -214,20 +240,10 @@ function drawRadar() {
       ctx.stroke();
     }
 
-    const altitude = plane.altitude_ft
-      ? `FL${String(Math.round(plane.altitude_ft / 100)).padStart(3, "0")}`
-      : plane.on_ground ? "GND" : "FL---";
-    const speed = plane.groundspeed_kt
-      ? `${plane.groundspeed_kt}KT`
-      : "---KT";
+    const altitude = formatFlightLevel(plane);
+    const speed = formatGroundspeed(plane);
     const callsign = plane.callsign || plane.icao24;
-    const crowdCount = visiblePlanes.filter((target) => {
-      const dx = target.x - x;
-      const dy = target.y - y;
-
-      return Math.sqrt(dx * dx + dy * dy) < 54 * radarScale;
-    }).length;
-    const showSecondary = radarRangeNm <= 25 && crowdCount <= 2;
+    const showSecondary = true;
     const labelX = x + 9 * radarScale;
     const labelY = y - 12 * radarScale;
     const labelWidth = Math.max(callsign.length * 7.2, showSecondary ? 78 : 0) * radarScale;
@@ -263,10 +279,165 @@ function drawRadar() {
   });
 }
 
+function hasNumber(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function formatFlightLevel(plane) {
+  if (hasNumber(plane.altitude_ft)) {
+    return `FL${String(Math.round(plane.altitude_ft / 100)).padStart(3, "0")}`;
+  }
+
+  return plane.on_ground ? "GND" : "FL---";
+}
+
+function formatGroundspeed(plane, separator = "") {
+  return hasNumber(plane.groundspeed_kt)
+    ? `${plane.groundspeed_kt}${separator}KT`
+    : `---${separator}KT`;
+}
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function getPlaneId(plane) {
+  return plane.icao24 || plane.callsign;
+}
+
+function polarToCartesianNm(distanceNm, bearingDeg) {
+  const bearingRad = bearingDeg * Math.PI / 180;
+
+  return {
+    eastNm: Math.sin(bearingRad) * distanceNm,
+    northNm: Math.cos(bearingRad) * distanceNm
+  };
+}
+
+function cartesianToPolarNm(eastNm, northNm) {
+  const distanceNm = Math.sqrt(eastNm * eastNm + northNm * northNm);
+  const bearingDeg = (Math.atan2(eastNm, northNm) * 180 / Math.PI + 360) % 360;
+
+  return {
+    distance_nm: distanceNm,
+    bearing_deg: bearingDeg
+  };
+}
+
+function advancePlanePosition(plane, seconds) {
+  if (!hasNumber(plane.distance_nm) || !hasNumber(plane.bearing_deg)) {
+    return plane;
+  }
+
+  if (plane.on_ground || !hasNumber(plane.track_deg) || !hasNumber(plane.groundspeed_kt)) {
+    return plane;
+  }
+
+  const elapsedSeconds = clamp(seconds, 0, MAX_EXTRAPOLATION_SECONDS);
+  const distanceTraveledNm = plane.groundspeed_kt * elapsedSeconds / 3600;
+  const position = polarToCartesianNm(plane.distance_nm, plane.bearing_deg);
+  const trackRad = plane.track_deg * Math.PI / 180;
+
+  return {
+    ...plane,
+    ...cartesianToPolarNm(
+      position.eastNm + Math.sin(trackRad) * distanceTraveledNm,
+      position.northNm + Math.cos(trackRad) * distanceTraveledNm
+    )
+  };
+}
+
+function mixPlanePosition(fromPlane, toPlane, progress) {
+  const from = polarToCartesianNm(fromPlane.distance_nm, fromPlane.bearing_deg);
+  const to = polarToCartesianNm(toPlane.distance_nm, toPlane.bearing_deg);
+  const easedProgress = 1 - Math.pow(1 - progress, 3);
+
+  return {
+    ...toPlane,
+    ...cartesianToPolarNm(
+      from.eastNm + (to.eastNm - from.eastNm) * easedProgress,
+      from.northNm + (to.northNm - from.northNm) * easedProgress
+    )
+  };
+}
+
+function getDisplayPlane(plane, now = Date.now()) {
+  const reportTime = plane._reportTime || now;
+  const sourceAgeSeconds = hasNumber(plane.seen_seconds) ? plane.seen_seconds : 0;
+  const elapsedSeconds = sourceAgeSeconds + (now - reportTime) / 1000;
+  const projectedPlane = advancePlanePosition(plane, elapsedSeconds);
+
+  if (!plane._smoothFrom || !plane._smoothStart) {
+    return projectedPlane;
+  }
+
+  const progress = clamp((now - plane._smoothStart) / AIRCRAFT_SMOOTH_MS, 0, 1);
+
+  return progress >= 1
+    ? projectedPlane
+    : mixPlanePosition(plane._smoothFrom, projectedPlane, progress);
+}
+
+function getDisplayPlanes(now = Date.now()) {
+  return planes
+    .filter(shouldShowPlane)
+    .map((plane) => getDisplayPlane(plane, now));
+}
+
+function shouldShowPlane(plane) {
+  if (aoaFilterEnabled && !isAoaPlane(plane)) {
+    return false;
+  }
+
+  return !ops121Hidden || !isOps121Plane(plane);
+}
+
+function isAoaPlane(plane) {
+  const registration = typeof plane.registration === "string"
+    ? plane.registration.trim().toUpperCase()
+    : "";
+
+  return AOA_TAIL_NUMBERS.has(registration);
+}
+
+function isOps121Plane(plane) {
+  const callsign = typeof plane.callsign === "string"
+    ? plane.callsign.trim().toUpperCase()
+    : "";
+
+  return OPS_121_CALLSIGN_PREFIXES.some((prefix) => callsign.startsWith(prefix));
+}
+
 function updateRangeControls() {
   document.querySelectorAll("[data-range]").forEach((button) => {
     button.classList.toggle("active", Number(button.dataset.range) === radarRangeNm);
   });
+}
+
+function updateAoaControl() {
+  if (aoaToggle) {
+    aoaToggle.classList.toggle("active", aoaFilterEnabled);
+  }
+}
+
+function updateOps121Control() {
+  if (ops121Toggle) {
+    ops121Toggle.classList.toggle("active", ops121Hidden);
+  }
+}
+
+function toggleAoaFilter() {
+  aoaFilterEnabled = !aoaFilterEnabled;
+  updateAoaControl();
+  updateAircraftCount();
+  drawRadar();
+}
+
+function toggleOps121Filter() {
+  ops121Hidden = !ops121Hidden;
+  updateOps121Control();
+  updateAircraftCount();
+  drawRadar();
 }
 
 function toggleUi() {
@@ -288,35 +459,58 @@ function setRadarRange(rangeNm) {
 
 function updateAircraftCount() {
   if (aircraftCount) {
-    aircraftCount.textContent = planes.filter((plane) => plane.distance_nm <= radarRangeNm).length;
+    aircraftCount.textContent = getDisplayPlanes().filter((plane) => plane.distance_nm <= radarRangeNm).length;
   }
 }
 
 async function fetchAircraft() {
   try {
-    const res = await fetch("/api/aircraft");
+    const fetchStartedAt = Date.now();
+    const res = await fetch(`/api/aircraft?t=${fetchStartedAt}`, {
+      cache: "no-store"
+    });
     const data = await res.json();
 
     if (!res.ok) {
       throw new Error(data.details || `Aircraft API error: ${res.status}`);
     }
 
-    planes = data.aircraft || [];
+    const now = Date.now();
+    const previousDisplayPlanes = new Map(
+      getDisplayPlanes(now).map((plane) => [getPlaneId(plane), plane])
+    );
+
+    planes = (data.aircraft || []).map((plane) => {
+      const previousPlane = previousDisplayPlanes.get(getPlaneId(plane));
+
+      return {
+        ...plane,
+        _reportTime: now,
+        _smoothStart: previousPlane ? now : null,
+        _smoothFrom: previousPlane
+          ? {
+              distance_nm: previousPlane.distance_nm,
+              bearing_deg: previousPlane.bearing_deg
+            }
+          : null
+      };
+    });
 
     updateAircraftCount();
     if (dataStatus) {
-      dataStatus.textContent = data.warning || data.status || (planes.length ? "LIVE" : "NO AIRCRAFT");
+      const cacheStatus = data.cached ? "CACHED" : data.status || (planes.length ? "LIVE" : "NO AIRCRAFT");
+      dataStatus.textContent = data.warning || cacheStatus;
     }
-
     if (targets) {
       targets.innerHTML = planes
+        .filter(shouldShowPlane)
         .slice(0, 12)
         .map((plane) => {
-          const altitude = plane.altitude_ft
+          const altitude = hasNumber(plane.altitude_ft)
             ? `${plane.altitude_ft.toLocaleString()} FT`
-            : "ALT N/A";
+            : plane.on_ground ? "GND" : "ALT N/A";
 
-          const speed = plane.groundspeed_kt
+          const speed = hasNumber(plane.groundspeed_kt)
             ? `${plane.groundspeed_kt} KT`
             : "SPD N/A";
 
@@ -343,11 +537,34 @@ async function fetchAircraft() {
   }
 }
 
+async function refreshAircraftLoop() {
+  const refreshStartedAt = Date.now();
+
+  window.clearTimeout(aircraftRefreshTimer);
+  await fetchAircraft();
+
+  const elapsedMs = Date.now() - refreshStartedAt;
+  const nextRefreshDelay = Math.max(1000, AIRCRAFT_REFRESH_MS - elapsedMs);
+
+  aircraftRefreshTimer = window.setTimeout(
+    refreshAircraftLoop,
+    nextRefreshDelay
+  );
+}
+
 requestAnimationFrame(resizeRadar);
 updateRangeControls();
+updateAoaControl();
+updateOps121Control();
 document.querySelectorAll("[data-range]").forEach((button) => {
   button.addEventListener("click", () => setRadarRange(Number(button.dataset.range)));
 });
+if (aoaToggle) {
+  aoaToggle.addEventListener("click", toggleAoaFilter);
+}
+if (ops121Toggle) {
+  ops121Toggle.addEventListener("click", toggleOps121Filter);
+}
 fullscreenToggle.addEventListener("click", toggleFullscreen);
 uiToggle.addEventListener("click", toggleUi);
 document.addEventListener("click", (event) => {
@@ -368,9 +585,8 @@ document.addEventListener("fullscreenchange", () => {
 });
 updateFullscreenButton();
 showFullscreenControls();
-fetchAircraft();
+refreshAircraftLoop();
 updateClock();
-setInterval(fetchAircraft, AIRCRAFT_REFRESH_MS);
 setInterval(drawRadar, 250);
 setInterval(updateClock, 1000);
 window.addEventListener("resize", resizeRadar);

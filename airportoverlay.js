@@ -117,8 +117,10 @@ function latLonToXY(lat, lon, viewport) {
   const dyNm = (lat - centerLat) * nmPerDegreeLat;
 
   const rangeNm = viewport.rangeNm || 50;
-  const x = centerX + (dxNm / rangeNm) * (viewport.rangeW / 2);
-  const y = centerY - (dyNm / rangeNm) * (viewport.rangeH / 2);
+  const rangeSize = viewport.rangeSize || Math.min(viewport.rangeW, viewport.rangeH);
+  const pixelsPerNm = (rangeSize / 2) / rangeNm;
+  const x = centerX + dxNm * pixelsPerNm;
+  const y = centerY - dyNm * pixelsPerNm;
 
   return { x, y };
 }
@@ -135,8 +137,10 @@ function drawScopeGrid(ctx, viewport) {
   const cx = w / 2;
   const cy = h / 2;
 
-  const rangeW = viewport.rangeW || Math.min(w, h) * 0.92;
-  const rangeH = viewport.rangeH || Math.min(w, h) * 0.92;
+  const rangeSize = viewport.rangeSize || Math.min(
+    viewport.rangeW || Math.min(w, h) * 0.92,
+    viewport.rangeH || Math.min(w, h) * 0.92
+  );
 
   ctx.save();
 
@@ -169,16 +173,15 @@ function drawScopeGrid(ctx, viewport) {
   [10, 20, 30, 40, 50].forEach((rangeNm) => {
     if (rangeNm > selectedRangeNm) return;
 
-    const ringW = (rangeNm / selectedRangeNm) * rangeW;
-    const ringH = (rangeNm / selectedRangeNm) * rangeH;
+    const ringSize = (rangeNm / selectedRangeNm) * rangeSize;
 
     ctx.beginPath();
-    ctx.rect(cx - ringW / 2, cy - ringH / 2, ringW, ringH);
+    ctx.rect(cx - ringSize / 2, cy - ringSize / 2, ringSize, ringSize);
     ctx.stroke();
 
     ctx.fillStyle = "rgba(150, 185, 210, 0.35)";
     ctx.font = `500 ${12 * scale}px ${OVERLAY_FONT}`;
-    ctx.fillText(`${rangeNm}`, cx + ringW / 2 + 6 * scale, cy - 5 * scale);
+    ctx.fillText(`${rangeNm}`, cx + ringSize / 2 + 6 * scale, cy - 5 * scale);
   });
 
   ctx.restore();

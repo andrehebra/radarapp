@@ -73,7 +73,7 @@ body.controls-visible :fullscreen .footer {
 }
 
 .fullscreen-clock {
-  color: rgba(255, 255, 255, 0.94);
+  color: rgba(255, 255, 255, 0.667);
   display: none;
   left: 50%;
   letter-spacing: 0.02em;
