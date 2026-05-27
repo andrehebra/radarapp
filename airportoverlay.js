@@ -100,6 +100,14 @@ const AIRPORT_LABEL_PURPLE = "rgba(198, 150, 255, 0.78)";
 const AIRPORT_LABEL_PURPLE_DIM = "rgba(198, 150, 255, 0.52)";
 
 function latLonToXY(lat, lon, viewport) {
+  if (typeof viewport.project === "function") {
+    const point = viewport.project(lat, lon);
+
+    if (point) {
+      return point;
+    }
+  }
+
   const centerLat = SCOPE_CENTER.lat;
   const centerLon = SCOPE_CENTER.lon;
 

@@ -187,19 +187,69 @@ p {
 .radar-wrap {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
   overflow: hidden;
 }
 
-canvas {
-  display: block;
+#map,
+#radar {
+  position: absolute;
+  inset: 0;
   width: 100vw;
   width: 100dvw;
   height: 100vh;
   height: 100dvh;
+}
+
+#map {
+  z-index: 0;
+}
+
+#map.leaflet-container {
+  overflow: hidden;
+  position: absolute;
+}
+
+#map .leaflet-pane,
+#map .leaflet-tile,
+#map .leaflet-map-pane,
+#map .leaflet-tile-container {
+  left: 0;
+  position: absolute;
+  top: 0;
+}
+
+#map .leaflet-tile {
+  border: 0;
+  height: 256px;
+  max-width: none;
+  user-select: none;
+  width: 256px;
+}
+
+#map .leaflet-map-pane {
+  z-index: 400;
+}
+
+#map .leaflet-tile-pane {
+  z-index: 200;
+}
+
+#map .leaflet-control-attribution {
+  background: rgba(0, 0, 0, 0.48);
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 10px;
+}
+
+#map .leaflet-control-attribution a {
+  color: rgba(96, 218, 255, 0.66);
+}
+
+#radar {
+  display: block;
   border-radius: 0;
-  background: #000;
+  background: transparent;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .target-list {

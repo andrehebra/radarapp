@@ -1,5 +1,6 @@
 const canvas = document.getElementById("radar");
 const ctx = canvas.getContext("2d");
+const mapEl = document.getElementById("map");
 
 const aircraftCount = document.getElementById("aircraft-count");
 const dataStatus = document.getElementById("data-status");
@@ -16,12 +17,22 @@ const AIRCRAFT_REFRESH_MS = 30000;
 const AIRCRAFT_DATA_RANGE_NM = 100;
 const AIRCRAFT_SMOOTH_MS = 8000;
 const MAX_EXTRAPOLATION_SECONDS = 18;
+const EARTH_RADIUS_NM = 3440.065;
 const TRAJECTORY_MINUTES = 0.75;
 const MAX_TRAJECTORY_NM = 3;
 const OUTER_TRAFFIC_MAX = 48;
 const OUTER_TRAFFIC_INSET = 14;
 const EDGE_PADDING = 42;
 const RADAR_DRAW_SCALE = 1;
+const MAP_CENTER = {
+  lat: 28.5455,
+  lon: -81.3329
+};
+const LEAFLET_ZOOM_BY_RANGE_NM = {
+  10: 12,
+  25: 11,
+  50: 10
+};
 const CANVAS_FONT = "Inter, SF Pro Display, SF Pro Text, Segoe UI, Roboto, Helvetica, Arial, sans-serif";
 const RADAR_MINT = "#ffffffff";
 const RADAR_MINT_SOFT = "rgba(255, 255, 255, 1)";
@@ -42,8 +53,8 @@ const OPS_121_CALLSIGN_PREFIXES = [
   "DAL",
   "AAL",
   "UPS",
-  "SWA"
-  "UAL"
+  "SWA",
+  "UAL",
 ];
 
 let planes = [];
@@ -55,6 +66,8 @@ let radarHeight = 900;
 let radarScale = RADAR_DRAW_SCALE;
 let controlsHideTimer = null;
 let aircraftRefreshTimer = null;
+let leafletMap = null;
+let leafletViewState = null;
 
 function resizeRadar() {
   const rect = canvas.getBoundingClientRect();
@@ -75,7 +88,134 @@ function resizeRadar() {
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+  updateLeafletMap();
   drawRadar();
+}
+
+function getLeafletZoomForRange() {
+  return LEAFLET_ZOOM_BY_RANGE_NM[radarRangeNm] || LEAFLET_ZOOM_BY_RANGE_NM[50];
+}
+
+function initLeafletMap() {
+  if (!mapEl || leafletMap || typeof L === "undefined") {
+    return;
+  }
+
+  leafletMap = L.map(mapEl, {
+    attributionControl: true,
+    boxZoom: false,
+    center: [MAP_CENTER.lat, MAP_CENTER.lon],
+    doubleClickZoom: false,
+    dragging: false,
+    keyboard: false,
+    scrollWheelZoom: false,
+    tap: false,
+    touchZoom: false,
+    zoom: getLeafletZoomForRange(),
+    zoomControl: false
+  });
+
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 19
+  }).addTo(leafletMap);
+}
+
+function updateLeafletMap() {
+  initLeafletMap();
+
+  if (!leafletMap) {
+    return;
+  }
+
+  const nextViewState = {
+    width: radarWidth,
+    height: radarHeight,
+    rangeNm: radarRangeNm,
+    zoom: getLeafletZoomForRange()
+  };
+  const sizeChanged = !leafletViewState ||
+    leafletViewState.width !== nextViewState.width ||
+    leafletViewState.height !== nextViewState.height;
+  const viewChanged = !leafletViewState ||
+    leafletViewState.rangeNm !== nextViewState.rangeNm ||
+    leafletViewState.zoom !== nextViewState.zoom;
+
+  if (sizeChanged) {
+    leafletMap.invalidateSize();
+  }
+
+  if (viewChanged) {
+    leafletMap.setView(
+      [MAP_CENTER.lat, MAP_CENTER.lon],
+      nextViewState.zoom,
+      { animate: false }
+    );
+  }
+
+  leafletViewState = nextViewState;
+}
+
+function destinationFromCenter(distanceNm, bearingDeg) {
+  return destinationLatLng(MAP_CENTER.lat, MAP_CENTER.lon, distanceNm, bearingDeg);
+}
+
+function destinationLatLng(lat, lon, distanceNm, bearingDeg) {
+  const angularDistance = distanceNm / EARTH_RADIUS_NM;
+  const bearingRad = bearingDeg * Math.PI / 180;
+  const latRad = lat * Math.PI / 180;
+  const lonRad = lon * Math.PI / 180;
+  const destinationLatRad = Math.asin(
+    Math.sin(latRad) * Math.cos(angularDistance) +
+    Math.cos(latRad) * Math.sin(angularDistance) * Math.cos(bearingRad)
+  );
+  const destinationLonRad = lonRad + Math.atan2(
+    Math.sin(bearingRad) * Math.sin(angularDistance) * Math.cos(latRad),
+    Math.cos(angularDistance) - Math.sin(latRad) * Math.sin(destinationLatRad)
+  );
+
+  return {
+    lat: destinationLatRad * 180 / Math.PI,
+    lon: ((destinationLonRad * 180 / Math.PI + 540) % 360) - 180
+  };
+}
+
+function latLngToCanvasPoint(latLng) {
+  if (!leafletMap) {
+    return null;
+  }
+
+  const point = leafletMap.latLngToContainerPoint([latLng.lat, latLng.lon]);
+
+  return {
+    x: point.x,
+    y: point.y
+  };
+}
+
+function planeToCanvasPoint(plane) {
+  const latLng = getPlaneLatLng(plane);
+
+  if (!latLng) {
+    return null;
+  }
+
+  return latLngToCanvasPoint(latLng);
+}
+
+function getPlaneLatLng(plane) {
+  if (hasNumber(plane.lat) && hasNumber(plane.lon)) {
+    return {
+      lat: plane.lat,
+      lon: plane.lon
+    };
+  }
+
+  if (!hasNumber(plane.distance_nm) || !hasNumber(plane.bearing_deg)) {
+    return null;
+  }
+
+  return destinationFromCenter(plane.distance_nm, plane.bearing_deg);
 }
 
 function formatTime(date, timeZone) {
@@ -128,32 +268,20 @@ async function toggleFullscreen() {
 }
 
 function drawRadar() {
+  updateLeafletMap();
+
   const w = radarWidth;
   const h = radarHeight;
-  const cx = w / 2;
-  const cy = h / 2;
+  const centerPoint = latLngToCanvasPoint(MAP_CENTER) || { x: w / 2, y: h / 2 };
+  const cx = centerPoint.x;
+  const cy = centerPoint.y;
   const padding = EDGE_PADDING * radarScale;
   const rangeW = Math.max(1, w - padding * 2);
   const rangeH = Math.max(1, h - padding * 2);
-  const rangeSize = Math.min(rangeW, rangeH);
-  const halfRange = rangeSize / 2;
   const halfViewportW = rangeW / 2;
   const halfViewportH = rangeH / 2;
-  const pixelsPerNm = halfRange / radarRangeNm;
 
   ctx.clearRect(0, 0, w, h);
-
-  if (typeof drawAirportOverlay === "function") {
-    drawAirportOverlay(ctx, {
-      width: w,
-      height: h,
-      rangeW: rangeSize,
-      rangeH: rangeSize,
-      rangeSize,
-      scale: radarScale,
-      rangeNm: radarRangeNm
-    });
-  }
 
   ctx.fillStyle = RADAR_MINT;
   ctx.beginPath();
@@ -163,17 +291,23 @@ function drawRadar() {
   const displayPlanes = getDisplayPlanes();
   const visiblePlanes = displayPlanes
     .map((plane) => {
-      const bearingRad = plane.bearing_deg * Math.PI / 180;
-      const rawX = cx + Math.sin(bearingRad) * plane.distance_nm * pixelsPerNm;
-      const rawY = cy - Math.cos(bearingRad) * plane.distance_nm * pixelsPerNm;
+      const point = planeToCanvasPoint(plane);
 
       return {
         plane,
-        x: rawX,
-        y: rawY
+        x: point ? point.x : null,
+        y: point ? point.y : null
       };
     })
-    .filter(({ x, y }) => x >= padding && x <= w - padding && y >= padding && y <= h - padding)
+    .filter(({ plane, x, y }) => (
+      hasNumber(x) &&
+      hasNumber(y) &&
+      plane.distance_nm <= radarRangeNm &&
+      x >= padding &&
+      x <= w - padding &&
+      y >= padding &&
+      y <= h - padding
+    ))
     .sort((a, b) => a.plane.distance_nm - b.plane.distance_nm);
   const visiblePlaneIds = new Set(visiblePlanes.map(({ plane }) => getPlaneId(plane)));
 
@@ -210,8 +344,6 @@ function drawRadar() {
   const labelSlots = [];
 
   visiblePlanes.forEach(({ plane, x, y }) => {
-    const bearingRad = plane.bearing_deg * Math.PI / 180;
-
     ctx.fillStyle = AIRCRAFT_CYAN;
     ctx.shadowColor = AIRCRAFT_CYAN;
     ctx.shadowBlur = 4 * radarScale;
@@ -223,15 +355,26 @@ function drawRadar() {
     ctx.shadowBlur = 0;
 
     if (hasNumber(plane.track_deg) && hasNumber(plane.groundspeed_kt)) {
-      const trackRad = plane.track_deg * Math.PI / 180;
       const projectedDistanceNm = Math.min(
         plane.groundspeed_kt * (TRAJECTORY_MINUTES / 60),
         MAX_TRAJECTORY_NM
       );
-      const rawProjectedX = x + Math.sin(trackRad) * projectedDistanceNm * pixelsPerNm;
-      const rawProjectedY = y - Math.cos(trackRad) * projectedDistanceNm * pixelsPerNm;
-      const projectedX = Math.min(Math.max(rawProjectedX, padding), w - padding);
-      const projectedY = Math.min(Math.max(rawProjectedY, padding), h - padding);
+      const planeLatLng = getPlaneLatLng(plane);
+
+      if (!planeLatLng) {
+        return;
+      }
+
+      const projectedPoint = latLngToCanvasPoint(
+        destinationLatLng(planeLatLng.lat, planeLatLng.lon, projectedDistanceNm, plane.track_deg)
+      );
+
+      if (!projectedPoint) {
+        return;
+      }
+
+      const projectedX = Math.min(Math.max(projectedPoint.x, padding), w - padding);
+      const projectedY = Math.min(Math.max(projectedPoint.y, padding), h - padding);
 
       ctx.strokeStyle = AIRCRAFT_CYAN_DIM;
       ctx.lineWidth = 1 * radarScale;
@@ -278,6 +421,23 @@ function drawRadar() {
       ctx.fillText(`${altitude} ${speed}`, labelX, y + 4 * radarScale);
     }
   });
+
+  if (typeof drawAirportOverlay === "function") {
+    const rangeSize = Math.min(rangeW, rangeH);
+
+    drawAirportOverlay(ctx, {
+      width: w,
+      height: h,
+      rangeW: rangeSize,
+      rangeH: rangeSize,
+      rangeSize,
+      scale: radarScale,
+      rangeNm: radarRangeNm,
+      project(lat, lon) {
+        return latLngToCanvasPoint({ lat, lon });
+      }
+    });
+  }
 }
 
 function hasNumber(value) {
@@ -338,9 +498,14 @@ function advancePlanePosition(plane, seconds) {
   const distanceTraveledNm = plane.groundspeed_kt * elapsedSeconds / 3600;
   const position = polarToCartesianNm(plane.distance_nm, plane.bearing_deg);
   const trackRad = plane.track_deg * Math.PI / 180;
+  const baseLatLng = getPlaneLatLng(plane);
+  const advancedLatLng = baseLatLng
+    ? destinationLatLng(baseLatLng.lat, baseLatLng.lon, distanceTraveledNm, plane.track_deg)
+    : null;
 
   return {
     ...plane,
+    ...(advancedLatLng || {}),
     ...cartesianToPolarNm(
       position.eastNm + Math.sin(trackRad) * distanceTraveledNm,
       position.northNm + Math.cos(trackRad) * distanceTraveledNm
@@ -352,9 +517,18 @@ function mixPlanePosition(fromPlane, toPlane, progress) {
   const from = polarToCartesianNm(fromPlane.distance_nm, fromPlane.bearing_deg);
   const to = polarToCartesianNm(toPlane.distance_nm, toPlane.bearing_deg);
   const easedProgress = 1 - Math.pow(1 - progress, 3);
+  const fromLatLng = getPlaneLatLng(fromPlane);
+  const toLatLng = getPlaneLatLng(toPlane);
+  const mixedLatLng = fromLatLng && toLatLng
+    ? {
+        lat: fromLatLng.lat + (toLatLng.lat - fromLatLng.lat) * easedProgress,
+        lon: fromLatLng.lon + (toLatLng.lon - fromLatLng.lon) * easedProgress
+      }
+    : null;
 
   return {
     ...toPlane,
+    ...(mixedLatLng || {}),
     ...cartesianToPolarNm(
       from.eastNm + (to.eastNm - from.eastNm) * easedProgress,
       from.northNm + (to.northNm - from.northNm) * easedProgress
@@ -455,6 +629,7 @@ function setRadarRange(rangeNm) {
   radarRangeNm = rangeNm;
   updateRangeControls();
   updateAircraftCount();
+  updateLeafletMap();
   drawRadar();
 }
 

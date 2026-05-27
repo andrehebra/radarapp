@@ -7,6 +7,12 @@
   <title>radarapp
   </title>
 
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIINfQFjt6phx9li/Sf0iAqLtBInHMVuv4="
+    crossorigin=""
+  />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -21,6 +27,7 @@
 
 
       <div class="radar-wrap">
+        <div id="map" aria-hidden="true"></div>
         <canvas id="radar" width="1600" height="900"></canvas>
       </div>
 
@@ -45,6 +52,11 @@
     </section>
   </main>
 
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
   <script src="airportoverlay.js"></script>
   <script src="app.js"></script>
 </body>
