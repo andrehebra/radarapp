@@ -43,6 +43,7 @@ const OPS_121_CALLSIGN_PREFIXES = [
   "AAL",
   "UPS",
   "SWA"
+  "UAL"
 ];
 
 let planes = [];
