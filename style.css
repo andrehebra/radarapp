@@ -88,18 +88,20 @@ body.controls-visible :fullscreen .footer {
   background: radial-gradient(
     ellipse at center,
     rgba(0, 0, 0, 0.96) 0%,
-    rgba(0, 0, 0, 0.84) 34%,
-    rgba(0, 0, 0, 0.48) 62%,
+    rgba(0, 0, 0, 0.9) 24%,
+    rgba(0, 0, 0, 0.68) 48%,
+    rgba(0, 0, 0, 0.32) 72%,
+    rgba(0, 0, 0, 0.12) 88%,
     rgba(0, 0, 0, 0) 100%
   );
   display: none;
-  height: clamp(230px, 30vh, 360px);
+  height: clamp(300px, 40vh, 520px);
   left: 50%;
   pointer-events: none;
   position: absolute;
-  top: 26px;
+  top: 0;
   transform: translateX(-50%);
-  width: clamp(430px, 48vw, 800px);
+  width: clamp(560px, 64vw, 1120px);
   z-index: 2;
 }
 
@@ -118,6 +120,7 @@ body.controls-visible :fullscreen .footer {
 
 body.ui-hidden .header,
 body.ui-hidden .footer,
+body.ui-hidden .aoa-ground-panel,
 body.ui-hidden .fullscreen-clock,
 body.ui-hidden .fullscreen-clock-fade {
   display: none;
@@ -250,6 +253,61 @@ p {
   background: transparent;
   pointer-events: none;
   z-index: 1;
+}
+
+.aoa-ground-panel {
+  background: rgba(0, 0, 0, 0.74);
+  border: 1px solid rgba(123, 255, 255, 0.22);
+  color: rgba(255, 255, 255, 0.86);
+  letter-spacing: 0.06em;
+  position: absolute;
+  right: 22px;
+  top: 88px;
+  width: min(220px, calc(100vw - 44px));
+  z-index: 2;
+}
+
+.aoa-ground-panel__header {
+  align-items: center;
+  border-bottom: 1px solid rgba(123, 255, 255, 0.16);
+  display: flex;
+  font-size: 11px;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+
+.aoa-ground-panel__header strong {
+  color: rgba(21, 255, 247, 0.82);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.aoa-ground-list {
+  display: grid;
+}
+
+.aoa-ground-item {
+  border-bottom: 1px solid rgba(123, 255, 255, 0.1);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+}
+
+.aoa-ground-item:last-child {
+  border-bottom: 0;
+}
+
+.aoa-ground-item strong {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.aoa-ground-item span {
+  color: rgba(255, 255, 255, 0.52);
+  font-size: 10px;
+  text-align: right;
 }
 
 .target-list {

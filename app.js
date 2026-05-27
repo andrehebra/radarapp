@@ -11,6 +11,9 @@ const uiToggle = document.getElementById("ui-toggle");
 const fullscreenToggle = document.getElementById("fullscreen-toggle");
 const aoaToggle = document.getElementById("aoa-toggle");
 const ops121Toggle = document.getElementById("ops121-toggle");
+const aoaGroundPanel = document.getElementById("aoa-ground-panel");
+const aoaGroundCount = document.getElementById("aoa-ground-count");
+const aoaGroundList = document.getElementById("aoa-ground-list");
 const targets = document.getElementById("targets");
 
 const AIRCRAFT_REFRESH_MS = 30000;
@@ -48,6 +51,7 @@ const AOA_TAIL_NUMBERS = new Set([
   "N464ER",
   "N55297"
 ]);
+const AOA_FLEET = Array.from(AOA_TAIL_NUMBERS);
 const OPS_121_CALLSIGN_PREFIXES = [
   "JBU",
   "DAL",
@@ -595,6 +599,41 @@ function updateAoaControl() {
   }
 }
 
+function updateAoaGroundPanel() {
+  if (!aoaGroundPanel || !aoaGroundCount || !aoaGroundList) {
+    return;
+  }
+
+  const aoaPlanesByRegistration = new Map(
+    planes
+      .filter(isAoaPlane)
+      .map((plane) => [plane.registration.trim().toUpperCase(), plane])
+  );
+  const groundedFleet = AOA_FLEET
+    .map((registration) => ({
+      registration,
+      plane: aoaPlanesByRegistration.get(registration)
+    }))
+    .filter(({ plane }) => !plane || plane.on_ground);
+
+  aoaGroundPanel.hidden = !aoaFilterEnabled || groundedFleet.length === 0;
+  aoaGroundCount.textContent = `${groundedFleet.length} GROUND`;
+  aoaGroundList.innerHTML = groundedFleet
+    .map(({ registration, plane }) => {
+      const airportOrRange = plane && hasNumber(plane.distance_nm)
+        ? `${plane.distance_nm} NM / ${plane.bearing_deg}°`
+        : "ON GROUND";
+
+      return `
+        <div class="aoa-ground-item">
+          <strong>${registration}</strong>
+          <span>${airportOrRange}</span>
+        </div>
+      `;
+    })
+    .join("");
+}
+
 function updateOps121Control() {
   if (ops121Toggle) {
     ops121Toggle.classList.toggle("active", ops121Hidden);
@@ -605,6 +644,7 @@ function toggleAoaFilter() {
   aoaFilterEnabled = !aoaFilterEnabled;
   updateAoaControl();
   updateAircraftCount();
+  updateAoaGroundPanel();
   drawRadar();
 }
 
@@ -673,6 +713,7 @@ async function fetchAircraft() {
     });
 
     updateAircraftCount();
+    updateAoaGroundPanel();
     if (dataStatus) {
       const cacheStatus = data.cached ? "CACHED" : data.status || (planes.length ? "LIVE" : "NO AIRCRAFT");
       dataStatus.textContent = data.warning || cacheStatus;
@@ -710,6 +751,7 @@ async function fetchAircraft() {
     if (dataStatus) {
       dataStatus.textContent = err.message;
     }
+    updateAoaGroundPanel();
   }
 }
 
@@ -732,6 +774,7 @@ requestAnimationFrame(resizeRadar);
 updateRangeControls();
 updateAoaControl();
 updateOps121Control();
+updateAoaGroundPanel();
 document.querySelectorAll("[data-range]").forEach((button) => {
   button.addEventListener("click", () => setRadarRange(Number(button.dataset.range)));
 });
