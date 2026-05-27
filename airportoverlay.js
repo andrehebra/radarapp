@@ -199,6 +199,14 @@ function drawAirportPoints(ctx, viewport) {
 
     drawRunways(ctx, x, y, airport.id, viewport);
 
+    if (!isPrimary) {
+      const markerSize = 4.5 * scale;
+
+      ctx.strokeStyle = "rgba(130, 155, 170, 0.5)";
+      ctx.lineWidth = 1 * scale;
+      ctx.strokeRect(x - markerSize / 2, y - markerSize / 2, markerSize, markerSize);
+    }
+
     // Airport label
     ctx.font = isPrimary
       ? `600 ${13 * scale}px ${OVERLAY_FONT}`
