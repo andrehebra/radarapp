@@ -10,9 +10,12 @@ const uiToggle = document.getElementById("ui-toggle");
 const fullscreenToggle = document.getElementById("fullscreen-toggle");
 const targets = document.getElementById("targets");
 
-const AIRCRAFT_REFRESH_MS = 600000;
+const AIRCRAFT_REFRESH_MS = 300000;
+const AIRCRAFT_DATA_RANGE_NM = 100;
 const TRAJECTORY_MINUTES = 0.75;
 const MAX_TRAJECTORY_NM = 3;
+const OUTER_TRAFFIC_MAX = 48;
+const OUTER_TRAFFIC_INSET = 14;
 const EDGE_PADDING = 42;
 const RADAR_DRAW_SCALE = 1;
 const CANVAS_FONT = "Inter, SF Pro Display, SF Pro Text, Segoe UI, Roboto, Helvetica, Arial, sans-serif";
@@ -67,7 +70,9 @@ function updateClock() {
   const utcTime = formatTime(now, "UTC");
   const localTime = formatTime(now);
 
-  lastUpdated.textContent = `UTC ${utcTime} / LOCAL ${localTime}`;
+  if (lastUpdated) {
+    lastUpdated.textContent = `UTC ${utcTime} / LOCAL ${localTime}`;
+  }
   fullscreenLocalTime.textContent = localTime;
   fullscreenUtcTime.textContent = `UTC ${utcTime}`;
 }
@@ -105,8 +110,10 @@ function drawRadar() {
   const cx = w / 2;
   const cy = h / 2;
   const padding = EDGE_PADDING * radarScale;
-  const rangeSize = Math.max(1, Math.min(w, h) - padding * 2);
-  const halfRange = rangeSize / 2;
+  const rangeW = Math.max(1, w - padding * 2);
+  const rangeH = Math.max(1, h - padding * 2);
+  const halfRangeW = rangeW / 2;
+  const halfRangeH = rangeH / 2;
 
   ctx.clearRect(0, 0, w, h);
 
@@ -114,8 +121,8 @@ function drawRadar() {
     drawAirportOverlay(ctx, {
       width: w,
       height: h,
-      rangeW: rangeSize,
-      rangeH: rangeSize,
+      rangeW,
+      rangeH,
       scale: radarScale,
       rangeNm: radarRangeNm
     });
@@ -131,8 +138,8 @@ function drawRadar() {
     .map((plane) => {
       const bearingRad = plane.bearing_deg * Math.PI / 180;
       const scaledDistance = Math.min(plane.distance_nm / radarRangeNm, 1);
-      const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRange;
-      const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRange;
+      const rawX = cx + Math.sin(bearingRad) * scaledDistance * halfRangeW;
+      const rawY = cy - Math.cos(bearingRad) * scaledDistance * halfRangeH;
 
       return {
         plane,
@@ -141,6 +148,36 @@ function drawRadar() {
       };
     })
     .sort((a, b) => a.plane.distance_nm - b.plane.distance_nm);
+
+  const outerPlanes = planes
+    .filter((plane) => plane.distance_nm > radarRangeNm)
+    .sort((a, b) => a.distance_nm - b.distance_nm)
+    .slice(0, OUTER_TRAFFIC_MAX);
+
+  outerPlanes.forEach((plane) => {
+    const bearingRad = plane.bearing_deg * Math.PI / 180;
+    const sinBearing = Math.sin(bearingRad);
+    const cosBearing = Math.cos(bearingRad);
+    const xEdgeScale = sinBearing === 0 ? Infinity : halfRangeW / Math.abs(sinBearing);
+    const yEdgeScale = cosBearing === 0 ? Infinity : halfRangeH / Math.abs(cosBearing);
+    const edgeDistance = Math.max(1, Math.min(xEdgeScale, yEdgeScale) - OUTER_TRAFFIC_INSET * radarScale);
+    const tickLength = 8 * radarScale;
+    const innerDistance = edgeDistance - tickLength;
+    const x1 = cx + sinBearing * innerDistance;
+    const y1 = cy - cosBearing * innerDistance;
+    const x2 = cx + sinBearing * edgeDistance;
+    const y2 = cy - cosBearing * edgeDistance;
+    const rangeSpread = Math.max(1, AIRCRAFT_DATA_RANGE_NM - radarRangeNm);
+    const proximity = 1 - Math.min((plane.distance_nm - radarRangeNm) / rangeSpread, 1);
+    const alpha = 0.16 + proximity * 0.24;
+
+    ctx.strokeStyle = `rgba(67, 195, 255, ${alpha})`;
+    ctx.lineWidth = 1 * radarScale;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  });
 
   const labelSlots = [];
 
@@ -164,8 +201,8 @@ function drawRadar() {
         MAX_TRAJECTORY_NM
       );
       const projectedScale = projectedDistanceNm / radarRangeNm;
-      const rawProjectedX = x + Math.sin(trackRad) * projectedScale * halfRange;
-      const rawProjectedY = y - Math.cos(trackRad) * projectedScale * halfRange;
+      const rawProjectedX = x + Math.sin(trackRad) * projectedScale * halfRangeW;
+      const rawProjectedY = y - Math.cos(trackRad) * projectedScale * halfRangeH;
       const projectedX = Math.min(Math.max(rawProjectedX, padding), w - padding);
       const projectedY = Math.min(Math.max(rawProjectedY, padding), h - padding);
 
@@ -250,7 +287,9 @@ function setRadarRange(rangeNm) {
 }
 
 function updateAircraftCount() {
-  aircraftCount.textContent = planes.filter((plane) => plane.distance_nm <= radarRangeNm).length;
+  if (aircraftCount) {
+    aircraftCount.textContent = planes.filter((plane) => plane.distance_nm <= radarRangeNm).length;
+  }
 }
 
 async function fetchAircraft() {
@@ -265,7 +304,9 @@ async function fetchAircraft() {
     planes = data.aircraft || [];
 
     updateAircraftCount();
-    dataStatus.textContent = data.warning || data.status || (planes.length ? "LIVE" : "NO AIRCRAFT");
+    if (dataStatus) {
+      dataStatus.textContent = data.warning || data.status || (planes.length ? "LIVE" : "NO AIRCRAFT");
+    }
 
     if (targets) {
       targets.innerHTML = planes
@@ -293,8 +334,12 @@ async function fetchAircraft() {
     drawRadar();
   } catch (err) {
     console.error("Failed to fetch aircraft", err);
-    aircraftCount.textContent = "--";
-    dataStatus.textContent = err.message;
+    if (aircraftCount) {
+      aircraftCount.textContent = "--";
+    }
+    if (dataStatus) {
+      dataStatus.textContent = err.message;
+    }
   }
 }
 

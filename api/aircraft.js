@@ -1,8 +1,8 @@
 const HOME_LAT = 28.5455;
 const HOME_LON = -81.3329;
-const RANGE_NM = 50;
+const RANGE_NM = 100;
 
-const AIRCRAFT_CACHE_MS = 600000;
+const AIRCRAFT_CACHE_MS = 300000;
 
 let aircraftCache = null;
 let aircraftCacheTime = 0;

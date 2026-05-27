@@ -2,14 +2,19 @@
   box-sizing: border-box;
 }
 
+html,
 body {
+  height: 100%;
   margin: 0;
-  background: #000;
+  overflow: hidden;
+}
+
+body {
+  background: #4a4a4a;
   color: #ffffff;
   font-family: Inter, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: geometricPrecision;
-  overflow: hidden;
 }
 
 .screen {
@@ -189,11 +194,10 @@ p {
 
 canvas {
   display: block;
-  width: min(100vw, calc(100vh * 16 / 9));
-  width: min(100dvw, calc(100dvh * 16 / 9));
-  height: min(100vh, calc(100vw * 9 / 16));
-  height: min(100dvh, calc(100dvw * 9 / 16));
-  aspect-ratio: 16 / 9;
+  width: 100vw;
+  width: 100dvw;
+  height: 100vh;
+  height: 100dvh;
   border-radius: 0;
   background: #000;
 }
